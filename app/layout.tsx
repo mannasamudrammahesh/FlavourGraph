@@ -8,6 +8,7 @@ import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { ThemeProvider } from "@/components/theme-provider"
 import { Toaster } from "@/components/ui/toaster"
+import { Greeting } from "@/components/greeting"
 
 export const metadata = {
   title: "FlavorGraph Recipe Navigator",
@@ -50,7 +51,11 @@ export default async function RootLayout({
               </Link>
               {user ? (
                 <div className="flex items-center gap-4 text-sm">
-                  <span>Hey, {user.email}!</span>
+                  <Greeting 
+                    name={user.user_metadata?.name} 
+                    email={user.email}
+                    className="text-sm font-medium"
+                  />
                   <Link href="/dashboard">
                     <Button variant="ghost" size="sm">Dashboard</Button>
                   </Link>

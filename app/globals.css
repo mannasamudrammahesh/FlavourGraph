@@ -55,3 +55,75 @@ body {
   background-color: hsl(var(--background));
   color: hsl(var(--foreground));
 }
+
+/* Enhanced cursor styles */
+* {
+  cursor: default;
+}
+
+button, 
+[role="button"], 
+input[type="button"], 
+input[type="submit"], 
+input[type="reset"] {
+  cursor: pointer;
+}
+
+input[type="text"], 
+input[type="email"], 
+input[type="password"], 
+input[type="search"], 
+input[type="url"], 
+input[type="tel"], 
+input[type="number"], 
+textarea, 
+select {
+  cursor: text;
+}
+
+a, 
+[role="link"] {
+  cursor: pointer;
+}
+
+button:disabled, 
+input:disabled, 
+select:disabled, 
+textarea:disabled {
+  cursor: not-allowed;
+}
+
+/* Hover effects for interactive elements */
+button:hover:not(:disabled), 
+[role="button"]:hover:not(:disabled) {
+  cursor: pointer;
+}
+
+a:hover {
+  cursor: pointer;
+}
+
+/* Loading states */
+.loading {
+  cursor: wait;
+}
+
+/* Custom cursor for specific elements */
+.recipe-card {
+  cursor: pointer;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.recipe-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 25px rgba(0, 0, 0, 0.1);
+}
+
+/* Smooth transitions for all interactive elements */
+button, 
+a, 
+input, 
+select, 
+textarea {
+  transition: all 0.2s ease;
+}

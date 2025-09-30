@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { useRouter } from "next/navigation"
 import { RecipeCard } from "@/components/recipe-card"
@@ -24,7 +24,11 @@ interface Recipe {
   cuisine?: string
   image_url?: string
   match_score?: number
+  match_percentage?: number
+  matched_ingredients?: string[]
   missing_ingredients?: string[]
+  total_matched?: number
+  total_user_ingredients?: number
   substitution_suggestions?: Record<string, string[]>
   algorithm_used?: string
 }
@@ -45,6 +49,10 @@ export default function DashboardPage() {
   const [ingredients, setIngredients] = useState("")
   const [algorithmStats, setAlgorithmStats] = useState<AlgorithmStats | null>(null)
   const [backendConnected, setBackendConnected] = useState(false)
+  const ingredientSearchAbortRef = useRef<AbortController | null>(null)
+  const querySearchAbortRef = useRef<AbortController | null>(null)
+  const lastIngredientKeyRef = useRef<string>("")
+  const lastQueryRef = useRef<string>("")
   
   const router = useRouter()
   const { toast } = useToast()
@@ -86,8 +94,16 @@ export default function DashboardPage() {
   const loadInitialRecipes = async () => {
     setLoading(true)
     try {
-      // Always try backend first
-      const response = await fetch('http://localhost:8000/api/recipes/search?limit=12')
+      // Optimized: fetch with timeout
+      const controller = new AbortController()
+      const timeoutId = setTimeout(() => controller.abort(), 5000) // 5 second timeout
+      
+      const response = await fetch('http://localhost:8000/api/recipes/search?limit=12', { 
+        signal: controller.signal,
+        keepalive: true 
+      })
+      clearTimeout(timeoutId)
+      
       if (response.ok) {
         const data = await response.json()
         console.log('Initial recipes loaded:', data)
@@ -96,9 +112,16 @@ export default function DashboardPage() {
       } else {
         throw new Error('Backend request failed')
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error loading recipes:', error)
-      setRecipes([])  // No fallback recipes
+      if (error.name === 'AbortError') {
+        toast({
+          title: "Loading Timeout",
+          description: "Backend is taking too long. Please check if it's running.",
+          variant: "destructive"
+        })
+      }
+      setRecipes([])
       setBackendConnected(false)
     } finally {
       setLoading(false)
@@ -111,7 +134,133 @@ export default function DashboardPage() {
     if (!ingredients.trim()) {
       toast({
         title: "Please enter ingredients",
-        description: "Add some ingredients to find matching recipes!",
+        description: "Add some ingredients to find matching recipes! (e.g., chicken, rice, onion)",
+        variant: "destructive"
+      })
+      return
+    }
+
+    // Avoid duplicate searches for same inputs
+    const key = ingredients.split(',').map(i => i.trim().toLowerCase()).filter(Boolean).sort().join(',')
+    if (key && key === lastIngredientKeyRef.current) {
+      toast({
+        title: "Already Searched",
+        description: "These ingredients were just searched. Try different ones!",
+      })
+      return
+    }
+    lastIngredientKeyRef.current = key
+
+    setSearching(true)
+    try {
+      const ingredientList = ingredients.split(',').map(i => i.trim()).filter(i => i)
+      
+      if (!backendConnected) {
+        toast({
+          title: "Backend Not Connected",
+          description: "Please start the backend server first!",
+          variant: "destructive"
+        })
+        setSearching(false)
+        return
+      }
+
+      // Use Python backend with algorithms
+      // Cancel any in-flight request
+      if (ingredientSearchAbortRef.current) ingredientSearchAbortRef.current.abort()
+      ingredientSearchAbortRef.current = new AbortController()
+      
+      console.log('Searching with ingredients:', ingredientList)
+      
+      // Optimized: Add timeout for search
+      const timeoutId = setTimeout(() => {
+        if (ingredientSearchAbortRef.current) {
+          ingredientSearchAbortRef.current.abort()
+        }
+      }, 10000) // 10 second timeout
+      
+      const recipesResponse = await fetch('http://localhost:8000/api/recipes/suggest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          available_ingredients: ingredientList,
+          max_recipes: 12
+        }),
+        signal: ingredientSearchAbortRef.current.signal,
+        keepalive: true
+      })
+      clearTimeout(timeoutId)
+
+      if (recipesResponse.ok) {
+        const recipesData = await recipesResponse.json()
+        console.log('Recipes received:', recipesData)
+        
+        // Handle both array and object responses
+        const recipeArray = Array.isArray(recipesData) ? recipesData : (recipesData.recipes || [])
+        
+        setRecipes(recipeArray)
+        
+        if (recipeArray.length > 0) {
+          toast({
+            title: "✅ Recipes Found!",
+            description: `Found ${recipeArray.length} delicious recipes matching your ingredients!`,
+          })
+        } else {
+          toast({
+            title: "No Recipes Found",
+            description: "Try different ingredients like: chicken, rice, tomato, onion",
+            variant: "destructive"
+          })
+        }
+      } else {
+        throw new Error(`Backend returned ${recipesResponse.status}`)
+      }
+    } catch (error: any) {
+      console.error('Search error:', error)
+      if (error.name === 'AbortError') {
+        toast({
+          title: "Search Timeout",
+          description: "Search is taking too long. Backend might be slow. Try again.",
+          variant: "destructive"
+        })
+        setSearching(false)
+        return
+      }
+      toast({
+        title: "Search Error",
+        description: "Failed to search recipes. Check if backend is running on port 8000.",
+        variant: "destructive"
+      })
+      setRecipes([])
+    } finally {
+      setSearching(false)
+    }
+  }
+
+  const searchRecipesByQuery = async () => {
+    if (!searchQuery.trim()) {
+      toast({
+        title: "Please enter a recipe name",
+        description: "Try searching for: biryani, butter chicken, dosa, etc.",
+        variant: "destructive"
+      })
+      return
+    }
+
+    // Avoid duplicate searches for same query
+    if (searchQuery.toLowerCase() === lastQueryRef.current) {
+      toast({
+        title: "Already Searched",
+        description: "This recipe was just searched. Try a different one!",
+      })
+      return
+    }
+    lastQueryRef.current = searchQuery.toLowerCase()
+
+    if (!backendConnected) {
+      toast({
+        title: "Backend Not Connected",
+        description: "Please start the backend server first!",
         variant: "destructive"
       })
       return
@@ -119,100 +268,50 @@ export default function DashboardPage() {
 
     setSearching(true)
     try {
-      const ingredientList = ingredients.split(',').map(i => i.trim()).filter(i => i)
+      // Cancel any in-flight request
+      if (querySearchAbortRef.current) querySearchAbortRef.current.abort()
+      querySearchAbortRef.current = new AbortController()
       
-      if (backendConnected) {
-        // Use Python backend with algorithms
-        const recipesResponse = await fetch('http://localhost:8000/api/recipes/suggest', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            available_ingredients: ingredientList,
-            max_recipes: 12
-          })
-        })
-
-        if (recipesResponse.ok) {
-          const recipesData = await recipesResponse.json()
-          console.log('Recipes received:', recipesData)
-          setRecipes(recipesData)
-          
-          if (recipesData.length > 0) {
-            toast({
-              title: "Recipes Found",
-              description: `Found ${recipesData.length} recipes`,
-            })
-          } else {
-            toast({
-              title: "No Recipes Found",
-              description: "Try different ingredients or check backend connection",
-              variant: "destructive"
-            })
-          }
-        }
-
-        // Algorithm stats removed - no longer needed
-      } else {
-        // Fallback search
-        const filtered = getSampleRecipes().filter(recipe =>
-          recipe.ingredients.some(ing =>
-            ingredientList.some(searchIng =>
-              ing.name.toLowerCase().includes(searchIng.toLowerCase())
-            )
-          )
-        )
-        setRecipes(filtered)
-        
-        toast({
-          title: "Search Results",
-          description: `Found ${filtered.length} matching recipes`,
-        })
-      }
-    } catch (error) {
-      console.error('Search error:', error)
-      toast({
-        title: "Search Error",
-        description: "Failed to search recipes. Please try again.",
-        variant: "destructive"
+      console.log('Searching for recipe:', searchQuery)
+      
+      const response = await fetch(`http://localhost:8000/api/recipes/search?query=${encodeURIComponent(searchQuery)}&limit=12`, { 
+        signal: querySearchAbortRef.current.signal, 
+        keepalive: true 
       })
-    } finally {
-      setSearching(false)
-    }
-  }
-
-  const searchRecipesByQuery = async () => {
-    if (!searchQuery.trim()) return
-
-    setSearching(true)
-    try {
-      const response = await fetch(`http://localhost:8000/api/recipes/search?query=${encodeURIComponent(searchQuery)}&limit=12`)
+      
       if (response.ok) {
         const data = await response.json()
         console.log('Query search results:', data)
-        setRecipes(data.recipes || [])
         
-        if (data.recipes && data.recipes.length > 0) {
+        const recipeArray = data.recipes || []
+        setRecipes(recipeArray)
+        
+        if (recipeArray.length > 0) {
           toast({
-            title: "Recipes Found",
-            description: `Found ${data.recipes.length} recipes`,
+            title: "✅ Recipes Found!",
+            description: `Found ${recipeArray.length} recipes for "${searchQuery}"`,
           })
         } else {
           toast({
             title: "No Recipes Found",
-            description: "Try a different search term",
+            description: "Try: biryani, butter chicken, dosa, samosa, paneer",
             variant: "destructive"
           })
         }
       } else {
-        setRecipes([])
-        toast({
-          title: "Search Failed",
-          description: "Backend connection error",
-          variant: "destructive"
-        })
+        throw new Error(`Backend returned ${response.status}`)
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error('Query search error:', error)
+      if (error.name === 'AbortError') {
+        // Request was cancelled, ignore
+        return
+      }
+      toast({
+        title: "Search Error",
+        description: "Failed to search recipes. Check if backend is running on port 8000.",
+        variant: "destructive"
+      })
       setRecipes([])
     } finally {
       setSearching(false)
@@ -238,7 +337,7 @@ export default function DashboardPage() {
             FlavorGraph Dashboard
           </h1>
           <p className="text-muted-foreground">
-            Welcome back, {user?.email}! Discover recipes with AI-powered algorithms.
+            Welcome back, {user?.email}! Discover recipes with AI-powered algorithms. Prioritizing delicious Indian recipes like Hyderabad Biryani!
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -248,16 +347,18 @@ export default function DashboardPage() {
           <Button 
             className="w-fit"
             onClick={() => {
-              toast({
-                title: "Add Recipe Feature",
-                description: "Start by entering ingredients in the search box below to discover recipes!",
-              })
-              // Focus on the ingredients input
+              // Focus on the ingredients input to help user start searching
               const input = document.querySelector('input[placeholder*="Enter ingredients"]') as HTMLInputElement
-              if (input) input.focus()
+              if (input) {
+                input.focus()
+                toast({
+                  title: "Find Recipes",
+                  description: "Enter ingredients you have (e.g., chicken, rice, onion) and click 'Find Recipes' button!",
+                })
+              }
             }}
           >
-            Add Recipe
+            Find Recipes
           </Button>
         </div>
       </div>
@@ -270,7 +371,7 @@ export default function DashboardPage() {
             Recipe Search
           </CardTitle>
           <CardDescription>
-            Search by ingredients or recipe name to find matching recipes
+            Search by ingredients or recipe name to find matching recipes. Try famous Indian dishes like "Hyderabad Biryani"!
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -282,21 +383,21 @@ export default function DashboardPage() {
               onChange={(e) => setIngredients(e.target.value)}
               onKeyPress={(e) => e.key === 'Enter' && searchRecipesByIngredients()}
             />
-            <Button onClick={searchRecipesByIngredients} disabled={searching}>
-              {searching ? 'Searching...' : 'Find Recipes'}
+            <Button onClick={searchRecipesByIngredients} disabled={searching} className="min-w-[140px]">
+              {searching ? '🔍 Searching...' : '🔍 Find Recipes'}
             </Button>
           </div>
           
           <div className="flex gap-2">
             <Input 
-              placeholder="Or search by recipe name..." 
+              placeholder="Or search by recipe name (e.g., biryani, dosa)..." 
               className="flex-1"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               onKeyPress={(e) => e.key === 'Enter' && searchRecipesByQuery()}
             />
-            <Button variant="outline" onClick={searchRecipesByQuery} disabled={searching}>
-              Search
+            <Button variant="outline" onClick={searchRecipesByQuery} disabled={searching} className="min-w-[100px]">
+              {searching ? '🔍...' : '🔍 Search'}
             </Button>
           </div>
         </CardContent>
@@ -325,35 +426,7 @@ export default function DashboardPage() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {recipes.map((recipe) => (
-              <div key={recipe.id} className="relative">
-                <RecipeCard recipe={recipe} />
-                
-                {/* Algorithm Badges */}
-                {recipe.match_score !== undefined && (
-                  <div className="absolute top-2 right-2 flex flex-col gap-1">
-                    <Badge variant="secondary" className="text-xs">
-                      Match: {(recipe.match_score * 100).toFixed(0)}%
-                    </Badge>
-                    {recipe.algorithm_used && (
-                      <Badge variant="outline" className="text-xs">
-                        {recipe.algorithm_used}
-                      </Badge>
-                    )}
-                  </div>
-                )}
-                
-                {/* Substitution Suggestions */}
-                {recipe.substitution_suggestions && Object.keys(recipe.substitution_suggestions).length > 0 && (
-                  <div className="mt-2 p-2 bg-yellow-50 rounded text-xs">
-                    <strong>💡 Substitutions:</strong>
-                    {Object.entries(recipe.substitution_suggestions).slice(0, 2).map(([ingredient, subs]) => (
-                      <div key={ingredient} className="truncate">
-                        {ingredient} → {subs.slice(0, 2).join(', ')}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
+              <RecipeCard key={recipe.id} recipe={recipe} />
             ))}
           </div>
         )}

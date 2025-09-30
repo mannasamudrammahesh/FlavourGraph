@@ -1,158 +1,122 @@
 """
-Simplified Recipe Service - Direct API calls without complex algorithms
-This ensures recipes are actually returned to users
+FAST Simplified Recipe Service - Synchronous, no API calls
 """
 
-import os
-import httpx
-import asyncio
-from typing import List, Dict, Optional
+import time
+from typing import List, Dict, Optional, Tuple
 import logging
+from services.indian_recipe_service import IndianRecipeService
+from services.accurate_image_service import get_accurate_image_service
 
 logger = logging.getLogger(__name__)
 
 class SimpleRecipeService:
-    """Simple, working recipe service using free APIs"""
+    """Fast, synchronous recipe service"""
     
     def __init__(self):
-        self.themealdb_base = "https://www.themealdb.com/api/json/v1/1"
-        self.spoonacular_key = os.getenv("SPOONACULAR_API_KEY", "")
+        self.indian_service = IndianRecipeService()
+        self.accurate_image_service = get_accurate_image_service()
+        # Enhanced caching for better performance
+        self._cache_ttl_seconds: int = 600  # 10 minutes (increased for better performance)
+        self._cache_by_ingredients: Dict[str, Tuple[float, List[Dict]]] = {}
+        self._cache_by_name: Dict[str, Tuple[float, List[Dict]]] = {}
+        self._image_cache: Dict[str, str] = {}  # Cache for images
     
     async def search_by_ingredients(self, ingredients: List[str], limit: int = 10) -> List[Dict]:
-        """Search recipes by ingredients"""
-        recipes = []
+        """Search recipes by ingredients - FAST (no API calls)"""
+        if not ingredients:
+            return []
         
-        # Try searching for each main ingredient
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            for ingredient in ingredients[:3]:  # Use first 3 ingredients
-                try:
-                    # Search by ingredient in TheMealDB
-                    response = await client.get(
-                        f"{self.themealdb_base}/filter.php",
-                        params={"i": ingredient.strip()}
-                    )
-                    
-                    if response.status_code == 200:
-                        data = response.json()
-                        meals = data.get("meals", [])
-                        
-                        # Get detailed info for each meal
-                        for meal in meals[:5]:  # Limit per ingredient
-                            detail_response = await client.get(
-                                f"{self.themealdb_base}/lookup.php",
-                                params={"i": meal["idMeal"]}
-                            )
-                            if detail_response.status_code == 200:
-                                detail_data = detail_response.json()
-                                if detail_data.get("meals"):
-                                    recipe = self._format_recipe(detail_data["meals"][0])
-                                    if recipe not in recipes:
-                                        recipes.append(recipe)
-                except Exception as e:
-                    logger.error(f"Error searching for {ingredient}: {e}")
+        # Cache check
+        key = ",".join(sorted(set([i.strip().lower() for i in ingredients if i])))
+        cached = self._cache_by_ingredients.get(key)
+        if cached and (time.time() - cached[0]) < self._cache_ttl_seconds:
+            logger.info(f"⚡ Returning {len(cached[1])} cached recipes")
+            return cached[1][:limit]
         
-        return recipes[:limit]
+        # Use Indian dataset service (synchronous - no await needed)
+        result = self.indian_service.search_by_ingredients(ingredients, limit)
+        
+        # Enhance with accurate images
+        result = self._enhance_with_accurate_images(result)
+        
+        # Update cache
+        self._cache_by_ingredients[key] = (time.time(), result)
+        
+        logger.info(f"⚡ Returning {len(result)} recipes (instant)")
+        return result
     
     async def search_by_name(self, query: str, limit: int = 10) -> List[Dict]:
-        """Search recipes by name"""
-        recipes = []
+        """Search recipes by name - FAST"""
+        if not query:
+            return []
         
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            try:
-                # Search by name in TheMealDB
-                response = await client.get(
-                    f"{self.themealdb_base}/search.php",
-                    params={"s": query}
-                )
-                
-                if response.status_code == 200:
-                    data = response.json()
-                    meals = data.get("meals", [])
-                    
-                    for meal in meals[:limit]:
-                        recipe = self._format_recipe(meal)
-                        recipes.append(recipe)
-            except Exception as e:
-                logger.error(f"Error searching for {query}: {e}")
+        # Cache check
+        qkey = query.strip().lower()
+        cached = self._cache_by_name.get(qkey)
+        if cached and (time.time() - cached[0]) < self._cache_ttl_seconds:
+            logger.info(f"⚡ Returning {len(cached[1])} cached recipes")
+            return cached[1][:limit]
         
-        # If no results, try partial match
-        if not recipes and len(query) > 2:
-            try:
-                # Search by first letter as fallback
-                response = await client.get(
-                    f"{self.themealdb_base}/search.php",
-                    params={"f": query[0]}
-                )
-                
-                if response.status_code == 200:
-                    data = response.json()
-                    meals = data.get("meals", [])
-                    
-                    # Filter by query
-                    for meal in meals:
-                        if query.lower() in meal.get("strMeal", "").lower():
-                            recipe = self._format_recipe(meal)
-                            recipes.append(recipe)
-                            if len(recipes) >= limit:
-                                break
-            except:
-                pass
+        # Use Indian dataset service (synchronous)
+        result = self.indian_service.search_by_name(query, limit)
         
-        return recipes[:limit]
+        # Enhance with accurate images
+        result = self._enhance_with_accurate_images(result)
+        
+        # Update cache
+        self._cache_by_name[qkey] = (time.time(), result)
+        
+        logger.info(f"⚡ Returning {len(result)} recipes for '{query}' (instant)")
+        return result
     
-    async def get_random_recipes(self, count: int = 5) -> List[Dict]:
-        """Get random recipes"""
-        recipes = []
+    async def get_random_recipes(self, count: int = 10) -> List[Dict]:
+        """Get random/featured recipes - FAST"""
+        result = self.indian_service.get_random_recipes(count)
         
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            for _ in range(count):
-                try:
-                    response = await client.get(f"{self.themealdb_base}/random.php")
-                    if response.status_code == 200:
-                        data = response.json()
-                        if data.get("meals"):
-                            recipe = self._format_recipe(data["meals"][0])
-                            recipes.append(recipe)
-                except:
-                    pass
+        # Enhance with accurate images
+        result = self._enhance_with_accurate_images(result)
+        
+        logger.info(f"⚡ Returning {len(result)} featured recipes (instant)")
+        return result
+    
+    def _enhance_with_accurate_images(self, recipes: List[Dict]) -> List[Dict]:
+        """Enhance recipes with accurate, recipe-specific images (OPTIMIZED)"""
+        for recipe in recipes:
+            recipe_name = recipe.get('name', '')
+            cuisine = recipe.get('cuisine', '')
+            
+            # Create cache key for image
+            cache_key = f"{recipe_name}_{cuisine}".lower()
+            
+            # Check image cache first
+            if cache_key in self._image_cache:
+                recipe['image_url'] = self._image_cache[cache_key]
+                recipe['image_source'] = 'accurate_recipe_specific_cached'
+            else:
+                # Extract ingredients for better image matching (only if not cached)
+                ingredients_str = ''
+                if 'ingredients' in recipe:
+                    ingredients_list = []
+                    for ing in recipe['ingredients']:
+                        if isinstance(ing, dict):
+                            ingredients_list.append(ing.get('name', ''))
+                        else:
+                            ingredients_list.append(str(ing))
+                    ingredients_str = ', '.join(ingredients_list)
+                
+                # Get accurate image for this specific recipe
+                accurate_image_url = self.accurate_image_service.get_recipe_image(
+                    recipe_name=recipe_name,
+                    cuisine=cuisine,
+                    ingredients=ingredients_str
+                )
+                
+                # Cache the image
+                self._image_cache[cache_key] = accurate_image_url
+                
+                # Update recipe with accurate image
+                recipe['image_url'] = accurate_image_url
+                recipe['image_source'] = 'accurate_recipe_specific'
         
         return recipes
-    
-    def _format_recipe(self, meal: Dict) -> Dict:
-        """Format TheMealDB recipe to our standard format"""
-        
-        # Extract ingredients
-        ingredients = []
-        for i in range(1, 21):
-            ingredient = meal.get(f"strIngredient{i}", "").strip()
-            measure = meal.get(f"strMeasure{i}", "").strip()
-            if ingredient:
-                ingredients.append({
-                    "name": ingredient,
-                    "quantity": 1,
-                    "unit": measure
-                })
-        
-        # Parse instructions
-        instructions = []
-        if meal.get("strInstructions"):
-            raw_instructions = meal["strInstructions"].replace("\r\n", "\n")
-            sentences = [s.strip() for s in raw_instructions.split("\n") if s.strip()]
-            instructions = sentences[:10]  # Limit instructions
-        
-        return {
-            "id": meal.get("idMeal", ""),
-            "name": meal.get("strMeal", "Unknown Recipe"),
-            "description": f"{meal.get('strCategory', 'Recipe')} from {meal.get('strArea', 'International')} cuisine",
-            "ingredients": ingredients,
-            "instructions": instructions,
-            "prep_time": 15,
-            "cook_time": 30,
-            "servings": 4,
-            "cuisine": meal.get("strArea", "International").lower(),
-            "difficulty": "medium",
-            "image_url": meal.get("strMealThumb", ""),
-            "tags": [meal.get("strCategory", "").lower()] if meal.get("strCategory") else [],
-            "source_url": meal.get("strSource", ""),
-            "video_url": meal.get("strYoutube", "")
-        }

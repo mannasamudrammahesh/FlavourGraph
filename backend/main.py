@@ -130,7 +130,12 @@ async def suggest_recipes(request: RecipeRequest) -> List[RecipeResponse]:
                 match_score=recipe.get("match_score", recipe.get("greedy_score", 0.0)),
                 missing_ingredients=recipe.get("missing_ingredients", []),
                 substitution_suggestions=recipe.get("substitution_suggestions", {}),
-                algorithm_used=recipe.get("algorithm_used", "integrated_algorithms")
+                algorithm_used=recipe.get("algorithm_used", "integrated_algorithms"),
+                # Expert accuracy fields
+                match_percentage=recipe.get("match_percentage"),
+                matched_ingredients=recipe.get("matched_ingredients"),
+                total_matched=recipe.get("total_matched"),
+                total_user_ingredients=recipe.get("total_user_ingredients")
             )
             recipe_responses.append(recipe_response)
         

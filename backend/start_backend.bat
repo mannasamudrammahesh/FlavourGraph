@@ -1,10 +1,16 @@
 @echo off
-echo Starting FlavorGraph Backend...
+echo ========================================
+echo   FlavorGraph Backend Starter
+echo ========================================
 echo.
-echo Installing dependencies if needed...
-pip install fuzzywuzzy python-Levenshtein httpx fastapi uvicorn networkx python-dotenv
-
+echo Checking Python...
+python --version
 echo.
-echo Starting server...
+echo Starting backend server...
+echo Backend will run on: http://localhost:8000
+echo API Docs: http://localhost:8000/api/docs
+echo.
+echo Press Ctrl+C to stop the server
+echo ========================================
+echo.
 python run.py
-pause

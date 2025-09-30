@@ -121,5 +121,34 @@
   }
   body {
     @apply bg-background text-foreground;
+    cursor: default;
+  }
+  
+  /* Cursor styles for better UX */
+  button, 
+  a, 
+  [role="button"],
+  input[type="submit"],
+  input[type="button"] {
+    cursor: pointer !important;
+  }
+  
+  input[type="text"],
+  input[type="email"],
+  input[type="password"],
+  input[type="search"],
+  textarea {
+    cursor: text !important;
+  }
+  
+  input[disabled],
+  button[disabled],
+  [aria-disabled="true"] {
+    cursor: not-allowed !important;
+  }
+  
+  /* Smooth transitions */
+  * {
+    transition: all 0.2s ease-in-out;
   }
 }

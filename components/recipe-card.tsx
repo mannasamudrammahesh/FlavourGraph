@@ -1,3 +1,5 @@
+import * as React from "react"
+import { useRouter } from "next/navigation"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -17,6 +19,10 @@ interface RecipeCardProps {
     cuisine?: string
     image_url?: string
     match_score?: number
+    match_percentage?: number
+    matched_ingredients?: string[]
+    total_matched?: number
+    total_user_ingredients?: number
     missing_ingredients?: string[]
     substitution_suggestions?: Record<string, string[]>
     algorithm_used?: string
@@ -36,30 +42,51 @@ export function RecipeCard({ recipe }: RecipeCardProps) {
     return prep + cook
   }
 
+  const router = useRouter()
+
+  const handleViewRecipe = () => {
+    // Store recipe in localStorage for the detail page
+    localStorage.setItem(`recipe_${recipe.id}`, JSON.stringify(recipe))
+    // Navigate to recipe detail page
+    router.push(`/recipe/${recipe.id}`)
+  }
+
   return (
-    <Card className="w-full h-full flex flex-col hover:shadow-lg transition-shadow duration-200">
+    <Card className="recipe-card w-full h-full flex flex-col hover:shadow-lg transition-shadow duration-200 overflow-hidden">
+      {/* Image Section */}
+      {recipe.image_url && (
+        <div className="relative w-full h-48 overflow-hidden bg-gray-100">
+          <img
+            src={recipe.image_url}
+            alt={recipe.name}
+            className="w-full h-full object-cover transition-transform duration-200 hover:scale-105"
+            onError={(e) => {
+              e.currentTarget.src = 'https://images.unsplash.com/photo-1585937421612-70a008356fbe?w=400&h=300&fit=crop'
+            }}
+          />
+          {/* Match Percentage Badge */}
+          {recipe.match_percentage !== undefined && (
+            <Badge 
+              variant={recipe.match_percentage >= 80 ? "default" : recipe.match_percentage >= 50 ? "secondary" : "outline"}
+              className="absolute top-2 right-2 text-xs font-bold bg-white/90 backdrop-blur"
+            >
+              {recipe.match_percentage.toFixed(0)}% Match
+            </Badge>
+          )}
+          {recipe.difficulty && (
+            <Badge 
+              variant={recipe.difficulty === 'Easy' ? 'default' : recipe.difficulty === 'Medium' ? 'secondary' : 'destructive'}
+              className="absolute top-2 left-2"
+            >
+              {recipe.difficulty}
+            </Badge>
+          )}
+        </div>
+      )}
+      
       <CardHeader className="pb-3">
-        {recipe.image_url && (
-          <div className="relative w-full h-48 mb-4 rounded-md overflow-hidden">
-            <Image
-              src={recipe.image_url || "/placeholder.svg"}
-              alt={recipe.name}
-              fill
-              style={{ objectFit: "cover" }}
-              className="transition-transform duration-200 hover:scale-105"
-            />
-            {recipe.difficulty && (
-              <Badge 
-                variant={recipe.difficulty === 'Easy' ? 'default' : recipe.difficulty === 'Medium' ? 'secondary' : 'destructive'}
-                className="absolute top-2 left-2"
-              >
-                {recipe.difficulty}
-              </Badge>
-            )}
-          </div>
-        )}
-        <CardTitle className="line-clamp-2">{recipe.name}</CardTitle>
-        <CardDescription className="line-clamp-3">{recipe.description}</CardDescription>
+        <CardTitle className="line-clamp-2 text-lg">{recipe.name}</CardTitle>
+        <CardDescription className="line-clamp-2 text-sm">{recipe.description}</CardDescription>
         
         {/* Cuisine and Algorithm badges */}
         <div className="flex gap-2 flex-wrap">
@@ -76,7 +103,38 @@ export function RecipeCard({ recipe }: RecipeCardProps) {
         </div>
       </CardHeader>
       
-      <CardContent className="flex-1 space-y-4">
+      <CardContent className="flex-1 space-y-3 pt-0">
+        {/* Matched/Missing Ingredients Summary */}
+        {recipe.total_matched !== undefined && recipe.total_user_ingredients !== undefined && (
+          <div className="flex items-center justify-between text-xs">
+            <span className="text-muted-foreground">Your ingredients:</span>
+            <Badge variant="outline" className="text-xs">
+              {recipe.total_matched}/{recipe.total_user_ingredients}
+            </Badge>
+          </div>
+        )}
+        
+        {/* Matched Ingredients */}
+        {recipe.matched_ingredients && recipe.matched_ingredients.length > 0 && (
+          <div className="p-2 bg-green-50 border border-green-200 rounded text-xs">
+            <strong className="text-green-700">✓ You have:</strong>
+            <div className="text-green-600 mt-1">
+              {recipe.matched_ingredients.slice(0, 3).join(', ')}
+              {recipe.matched_ingredients.length > 3 && ` +${recipe.matched_ingredients.length - 3}`}
+            </div>
+          </div>
+        )}
+        
+        {/* Missing Ingredients */}
+        {recipe.missing_ingredients && recipe.missing_ingredients.length > 0 && (
+          <div className="p-2 bg-orange-50 border border-orange-200 rounded text-xs">
+            <strong className="text-orange-700">🛒 You need:</strong>
+            <div className="text-orange-600 mt-1">
+              {recipe.missing_ingredients.slice(0, 2).join(', ')}
+              {recipe.missing_ingredients.length > 2 && ` +${recipe.missing_ingredients.length - 2}`}
+            </div>
+          </div>
+        )}
         {/* Time and Servings Info */}
         <div className="grid grid-cols-3 gap-2 text-sm">
           {recipe.prep_time && (
@@ -164,8 +222,12 @@ export function RecipeCard({ recipe }: RecipeCardProps) {
       </CardContent>
       
       <CardFooter className="pt-3">
-        <Button variant="outline" className="w-full text-sm">
-          View Full Recipe
+        <Button 
+          variant="default" 
+          className="w-full text-sm"
+          onClick={handleViewRecipe}
+        >
+          View Full Recipe →
         </Button>
       </CardFooter>
     </Card>

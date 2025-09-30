@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-FlavorGraph Backend Startup Script
+FlavorGraph Backend Startup Script - SIMPLIFIED & WORKING
 """
 
 import uvicorn
@@ -16,15 +16,19 @@ if __name__ == "__main__":
     port = int(os.getenv("PORT", 8000))
     debug = os.getenv("DEBUG", "True").lower() == "true"
     
+    print("=" * 70)
     print("🍳 Starting FlavorGraph Backend Server...")
-    print(f"📍 Server will run on: http://{host}:{port}")
-    print(f"📚 API Documentation: http://{host}:{port}/api/docs")
+    print("=" * 70)
+    print(f"📍 Server: http://{host}:{port}")
+    print(f"📚 API Docs: http://{host}:{port}/api/docs")
     print(f"🔄 Debug Mode: {debug}")
+    print("=" * 70)
     
+    # Use simplified main for reliability
     uvicorn.run(
-        "main:app",
+        "main_simple:app",
         host=host,
         port=port,
         reload=debug,
-        log_level="info" if not debug else "debug"
+        log_level="info"
     )

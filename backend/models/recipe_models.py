@@ -58,6 +58,12 @@ class RecipeResponse(BaseModel):
     missing_ingredients: List[str] = Field(default_factory=list)
     substitution_suggestions: Dict[str, List[str]] = Field(default_factory=dict)
     algorithm_used: str = Field(..., description="Primary algorithm used for suggestion")
+    
+    # Expert accuracy fields
+    match_percentage: Optional[float] = Field(None, description="Percentage of user ingredients matched (0-100)")
+    matched_ingredients: Optional[List[str]] = Field(None, description="List of ingredients user has")
+    total_matched: Optional[int] = Field(None, description="Number of matched ingredients")
+    total_user_ingredients: Optional[int] = Field(None, description="Total number of user ingredients")
 
 class RecipeRequest(BaseModel):
     available_ingredients: List[str] = Field(..., description="List of available ingredients")

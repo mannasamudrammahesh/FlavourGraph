@@ -25,6 +25,11 @@ try:
 except ImportError:
     from simple_recipe_service import SimpleRecipeService
 
+try:
+    from services.accurate_image_service import get_accurate_image_service
+except ImportError:
+    from accurate_image_service import get_accurate_image_service
+
 class RecipeService:
     """
     Advanced Recipe Service with Real API Integration and Algorithm Support
@@ -44,6 +49,7 @@ class RecipeService:
         # Enhanced caching and performance
         self.recipe_cache = {}
         self.ingredient_cache = {}
+        self.image_cache = {}  # Cache for images
         self.api_call_count = 0
         self.initialized = False
         
@@ -62,6 +68,9 @@ class RecipeService:
         
         # Initialize simple recipe service as backup
         self.simple_service = SimpleRecipeService()
+        
+        # Initialize accurate image service for recipe-specific images
+        self.accurate_image_service = get_accurate_image_service()
         
         # Ingredient relationship data for Graph Theory
         self.ingredient_relationships = self._build_ingredient_graph_data()
@@ -149,13 +158,25 @@ class RecipeService:
         """
         logger.info(f"Searching recipes with ingredients: {available_ingredients}")
         
-        # Use simple service that works
+        # Use simple service that works (OPTIMIZED)
         if available_ingredients:
             recipes = await self.simple_service.search_by_ingredients(available_ingredients, limit)
         elif query:
             recipes = await self.simple_service.search_by_name(query, limit)
         else:
             recipes = await self.simple_service.get_random_recipes(limit)
+        
+        # Early return if no recipes found
+        if not recipes:
+            logger.info("No recipes found, returning empty list")
+            return []
+        
+        # Enhance recipes with graph theory for substitutions and better scoring if ingredients are provided
+        if available_ingredients:
+            recipes = self._apply_graph_theory_analysis(recipes, available_ingredients)
+        
+        # Enhance all recipes with accurate images
+        recipes = self._enhance_recipes_with_accurate_images(recipes)
         
         logger.info(f"Found {len(recipes)} recipes")
         return recipes
@@ -511,18 +532,78 @@ class RecipeService:
             # Graph theory scoring: centrality-based importance
             graph_match_score = (direct_matches + substitute_matches * 0.7) / total_ingredients if total_ingredients > 0 else 0
             
-            # Update recipe with graph analysis results
-            recipe["match_score"] = graph_match_score
-            recipe["missing_ingredients"] = list(missing_ingredients)
-            recipe["substitution_suggestions"] = substitution_suggestions
+            # Update recipe with graph analysis results (preserve existing accurate matching fields)
+            # Only update if not already set by accurate matching algorithm
+            if "match_score" not in recipe or recipe.get("algorithm_used") != "themealdb_accurate_matching":
+                recipe["match_score"] = graph_match_score
+                recipe["algorithm_used"] = "graph_theory"
+            
+            # Only update missing_ingredients if not set by accurate matcher
+            if "missing_ingredients" not in recipe or not recipe["missing_ingredients"]:
+                recipe["missing_ingredients"] = list(missing_ingredients)
+            
+            # Add substitution suggestions (these are additive)
+            if substitution_suggestions:
+                existing_subs = recipe.get("substitution_suggestions", {})
+                existing_subs.update(substitution_suggestions)
+                recipe["substitution_suggestions"] = existing_subs
+            
             recipe["graph_similarity_score"] = similarity_score
-            recipe["algorithm_used"] = "graph_theory"
         
         # Sort by graph-based match score
         enhanced_recipes = sorted(recipes, key=lambda r: r.get("match_score", 0), reverse=True)
         
         logger.info(f"🕸️ Graph theory enhanced {len(enhanced_recipes)} recipes with substitution analysis")
         return enhanced_recipes
+    
+    def _enhance_recipes_with_accurate_images(self, recipes: List[Dict]) -> List[Dict]:
+        """
+        Enhance recipes with accurate, recipe-specific images (OPTIMIZED)
+        """
+        logger.info("🖼️ Enhancing recipes with accurate images...")
+        
+        for recipe in recipes:
+            recipe_name = recipe.get('name', '')
+            cuisine = recipe.get('cuisine', '')
+            
+            # Create cache key for image
+            cache_key = f"{recipe_name}_{cuisine}".lower()
+            
+            # Check image cache first
+            if cache_key in self.image_cache:
+                recipe['image_url'] = self.image_cache[cache_key]
+                recipe['image_source'] = 'accurate_recipe_specific_cached'
+                self.performance_metrics["cache_hits"] += 1
+            else:
+                # Extract ingredients for better image matching (only if not cached)
+                ingredients_str = ''
+                if 'ingredients' in recipe:
+                    ingredients_list = []
+                    for ing in recipe['ingredients']:
+                        if isinstance(ing, dict):
+                            ingredients_list.append(ing.get('name', ''))
+                        else:
+                            ingredients_list.append(str(ing))
+                    ingredients_str = ', '.join(ingredients_list)
+                
+                # Get accurate image for this specific recipe
+                accurate_image_url = self.accurate_image_service.get_recipe_image(
+                    recipe_name=recipe_name,
+                    cuisine=cuisine,
+                    ingredients=ingredients_str
+                )
+                
+                # Cache the image
+                self.image_cache[cache_key] = accurate_image_url
+                
+                # Update recipe with accurate image
+                recipe['image_url'] = accurate_image_url
+                recipe['image_source'] = 'accurate_recipe_specific'
+            
+            logger.debug(f"✅ Enhanced '{recipe_name}' with accurate image")
+        
+        logger.info(f"🖼️ Enhanced {len(recipes)} recipes with accurate images")
+        return recipes
     
     def _apply_backtracking_optimization(self, recipes: List[Dict], available_ingredients: List[str], limit: int) -> List[Dict]:
         """
@@ -847,8 +928,10 @@ class RecipeService:
             # Search by recipe name
             recipes = await self.simple_service.search_by_name(query, limit)
         else:
-            # Get random recipes
             recipes = await self.simple_service.get_random_recipes(limit)
+        
+        # Enhance recipes with accurate images
+        recipes = self._enhance_recipes_with_accurate_images(recipes)
         
         logger.info(f"Returning {len(recipes)} recipes")
         return recipes

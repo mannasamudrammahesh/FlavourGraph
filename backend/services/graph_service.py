@@ -4,13 +4,12 @@ Uses NetworkX for graph operations and analysis
 """
 
 import networkx as nx
-import numpy as np
 from typing import List, Dict, Tuple, Set, Optional
 import json
 import os
 from collections import defaultdict
 import logging
-from fuzzywuzzy import fuzz
+from difflib import SequenceMatcher
 
 logger = logging.getLogger(__name__)
 
@@ -215,7 +214,8 @@ class IngredientGraphService:
         best_score = 0
         
         for graph_ingredient in self.ingredient_graph.nodes():
-            score = fuzz.ratio(ingredient.lower(), graph_ingredient.lower())
+            # Use SequenceMatcher for similarity (0-1 scale, multiply by 100 for percentage)
+            score = SequenceMatcher(None, ingredient.lower(), graph_ingredient.lower()).ratio() * 100
             if score > best_score and score > 70:  # Threshold for acceptable match
                 best_score = score
                 best_match = graph_ingredient
